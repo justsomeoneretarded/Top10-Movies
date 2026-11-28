@@ -235,3 +235,40 @@ def promote_source_pool(pool: list[Path], *, ceiling: int | None = None) -> list
         rows.append((int(bool(details) and identified), int(not stills), quality if identified else 0, position, path))
     rows.sort(key=lambda row: (-row[0], -row[1], -row[2], row[3]))
     return [row[4] for row in rows]
+
+
+def fallback_pool_inputs(pools, trailers, shot_sets, shot_lookup, original_primary_paths, failed_sources,
+                         *, affected_films=None):
+    """One bounded render fallback, retaining title identity and original speech.
+
+    A multi-source FFmpeg error does not identify every bad input. Prefer the
+    already accepted original primary when optional inputs are implicated, and
+    never move a source from another film into this film's pool.
+    """
+    failed = {str(path) for path in failed_sources}
+    originals = {str(path) for path in original_primary_paths}
+    implicated_extras = failed - originals
+    excluded = implicated_extras or failed
+    affected = {index for index, pool in enumerate(pools)
+                if any(str(path) in failed for path in pool)}
+    for index in affected_films or ():
+        if isinstance(index, int) and not isinstance(index, bool) and 0 <= index < len(pools):
+            affected.add(index)
+    changes = []
+    for index in sorted(affected):
+        pool = pools[index]
+        remaining = [path for path in pool if str(path) not in excluded]
+        if not remaining:
+            raise PipelineError("No alternate verified source remains for the affected title.")
+        original = original_primary_paths[index]
+        chosen = original if original in remaining else remaining[0]
+        if str(chosen) not in shot_lookup:
+            raise PipelineError("Alternate source has no matching local shot analysis.")
+        changes.append((index, chosen, [chosen, *[p for p in remaining if p != chosen]]))
+    for index, chosen, remaining in changes:
+        pools[index][:] = remaining
+        trailers[index] = chosen
+        shot_sets[index] = shot_lookup[str(chosen)]
+    return bool(changes)
+
+

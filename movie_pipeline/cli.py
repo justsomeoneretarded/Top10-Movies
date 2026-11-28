@@ -311,6 +311,7 @@ def produce(title: str, brief: str, movies: str, work: Path, output: Path):
         choose_from_sources,
         primary_fallback_plan,
         promote_source_pool,
+        fallback_pool_inputs,
     )
     from .speech_recovery import SpeechRecovery, SpeechRecoveryError
     from .voice import Narrator, captions
@@ -332,6 +333,8 @@ def produce(title: str, brief: str, movies: str, work: Path, output: Path):
         trailers.append(trailer)
         shot_sets.append(analyse(trailer, trailer.with_suffix(".shots.json")))
 
+    original_primary_paths = list(trailers)
+    original_primaries = {str(path) for path in trailers}
     sources = inspect_sources(trailers)
     width, height = choose_output_size(sources, ceiling)
     os.environ["VIDEO_RESOLUTION"] = f"{width}x{height}"
@@ -594,19 +597,45 @@ def produce(title: str, brief: str, movies: str, work: Path, output: Path):
     from .editorial_quality import genre_for_film
     selector.peak_genres = {str(source):genre_for_film(film,genre)
                             for film,pool in zip(films,pools) for source in pool}
-    for film, trailer, shots in zip(films, trailers, shot_sets):
+    selector.people = {str(source):film.get("cast",[]) for film,pool in zip(films,pools) for source in pool}
+    for index, film in enumerate(films):
+        trailer = trailers[index]
+        try:
+            selector.index(trailer, shot_sets[index])
+        except (PipelineError, OSError, RuntimeError, ValueError):
+            if not fallback_pool_inputs(pools, trailers, shot_sets, shot_lookup,
+                    original_primary_paths, {str(trailer)}, affected_films={index}):
+                raise
+            trailer = trailers[index]
+            selector.index(trailer, shot_sets[index])
+            # Dialogue timestamps belong to exact bytes, never another pool member.
+            cache = trailer.with_suffix(".dialogue.json")
+            cues = json.loads(cache.read_text()) if cache.exists() else captions(trailer, recognizer)
+            save_json(cache, cues)
+            trailer_cues[index] = cues
+            print(f"Primary source analysis fallback for {film['title']}; retained same-title footage.", flush=True)
         selector.people[str(trailer)] = film.get("cast", [])
-        selector.index(trailer, shots)
     for film, pool in zip(films, pools):
-        for extra in pool[1:]:
+        for extra in list(pool[1:]):
             try:
-                selector.people[str(extra)] = film.get("cast", [])
                 selector.index(extra, shot_lookup[str(extra)])
+                selector.people[str(extra)] = film.get("cast", [])
             except Exception:  # noqa: BLE001 -- optional analysis failure uses the primary source.
                 pool.remove(extra)
                 print(f"Optional trailer analysis skipped for {film['title']}.", flush=True)
+    # All indexing fallbacks settle before the first part fixes the output canvas.
+    width, height = choose_export_from_pools(pools, ceiling)
+    os.environ["VIDEO_RESOLUTION"] = f"{width}x{height}"
+    quality_report.update(export_width=width, export_height=height)
+    quality_report["source_quality"] = source_quality_report(pools, (width, height))
     active_files = {path.name for pool in pools for path in pool}
-    quality_report["sources"] = [source for source in sources if source["file"] in active_files]
+    sources = []
+    for film, pool in zip(films, pools):
+        for index, details in enumerate(inspect_sources(pool)):
+            details.update(film=film["title"], role="primary" if index == 0 else f"extra-{index+1}",
+                           original_primary=str(pool[index]) in original_primaries)
+            sources.append(details)
+    quality_report["sources"] = sources
     save_json(work / "quality-report.json", quality_report)
     notice("Shot matching", f"{'SigLIP 2' if getattr(selector, 'siglip', None) is not None else 'CLIP'} image matching; "
            f"AI scene descriptions for {len(getattr(selector, 'scene_embeddings', {}))} of {len(active_files)} trailers.")
@@ -816,7 +845,8 @@ def produce(title: str, brief: str, movies: str, work: Path, output: Path):
             trailer_video(source, shot["start"], shot["duration"], path, muted=shot["muted"],
                           still=bool(shot.get("still", False)), still_motion="zoom_in" if shot.get("still") else None)
         except (PipelineError, OSError, RuntimeError, ValueError):
-            if source == trailers[film_index]:
+            if not fallback_pool_inputs(pools,trailers,shot_sets,shot_lookup,
+                    original_primary_paths,{str(source)},affected_films={film_index}):
                 raise
             shot = {**choose_preview(selector, [trailers[film_index]], shot_lookup,
                     title+". "+brief, shot["duration"], action, dialogue=dialogue), "film_index": film_index}
@@ -859,8 +889,10 @@ def produce(title: str, brief: str, movies: str, work: Path, output: Path):
                               muted=preview["muted"], still=bool(preview.get("still", False)),
                               still_motion="zoom_in" if preview.get("still") else None)
             except (PipelineError, OSError, RuntimeError, ValueError):
-                if source == trailer:
+                if not fallback_pool_inputs(pools,trailers,shot_sets,shot_lookup,
+                        original_primary_paths,{str(source)},affected_films={film_index}):
                     raise
+                trailer=trailers[film_index]
                 preview = choose_preview(selector, [trailer], shot_lookup, title+". "+brief,
                                          REVIEW_PREVIEW_SECONDS, section_action, dialogue=dialogue)
                 source = Path(preview["source"])
@@ -881,8 +913,10 @@ def produce(title: str, brief: str, movies: str, work: Path, output: Path):
                 speech_video(source, audio, [reveal_shot], path, label,
                              work / f"render-{len(parts):03}", label_seconds=duration(audio))
             except (PipelineError, OSError, RuntimeError, ValueError):
-                if source == trailer:
+                if not fallback_pool_inputs(pools,trailers,shot_sets,shot_lookup,
+                        original_primary_paths,{str(source)},affected_films={film_index}):
                     raise
+                trailer=trailers[film_index]
                 print("Optional reveal still unavailable; keeping the announcement over primary footage.", flush=True)
                 reveal_shot = {**reveal_shot, "source": str(trailer),
                                "start": min(preview["start"], max(0, duration(trailer)-1))}
@@ -956,15 +990,14 @@ def produce(title: str, brief: str, movies: str, work: Path, output: Path):
                 try:
                     speech_video(trailer, audio, chosen, path, None, work / f"render-{len(parts):03}")
                 except (PipelineError, OSError, RuntimeError, ValueError):
-                    optional = {str(extra) for pool in pools for extra in pool[1:]}
-                    failed = {cut.get("source") for cut in chosen if cut.get("source") in optional}
-                    if not failed:
+                    failed = {str(cut.get("source",trailer)) for cut in chosen if not cut.get("image")}
+                    if not fallback_pool_inputs(pools,trailers,shot_sets,shot_lookup,
+                            original_primary_paths,failed):
                         raise
-                    print("Optional trailer could not render; retrying this paragraph with primary footage.", flush=True)
-                    chosen = primary_fallback_plan(selector, chosen, trailers, shot_sets, text, action, film_index)
-                    for pool in pools:
-                        pool[:] = [source for source in pool if str(source) not in failed]
-                    speech_video(trailer, audio, chosen, path, None, work / f"render-{len(parts):03}")
+                    trailer=trailers[film_index]
+                    print("A source could not render; retrying once with verified same-title footage.",flush=True)
+                    chosen = primary_fallback_plan(selector,chosen,trailers,shot_sets,text,action,film_index)
+                    speech_video(trailer,audio,chosen,path,None,work/f"render-{len(parts):03}")
             if section["kind"] in {"subscribe", "outro"} and re.search(r"\bsubscribe\b", text, re.IGNORECASE):
                 add_cta_animation(path, text, aligned[(section_index, paragraph_index)], work / f"cta-animation-{len(parts):03}")
             used_video_sources.update(str(cut.get("source", trailer)) for cut in chosen if not cut.get("image"))
