@@ -24,6 +24,7 @@ from movie_pipeline import (
     secondary_footage,
     shots,
     speech_recovery,
+    video_settings,
     voice,
 )
 from movie_pipeline.core import PipelineError, key, save_json, write_srt
@@ -210,7 +211,8 @@ def test_produce_keeps_cta_between_reviews_and_retimes_metadata(monkeypatch, tmp
             assert existing is not None
         records["footage_order"].append(("secondary" if slot == 2 else f"extra-{slot}", film["id"]))
         records['extra_attempts'] = records.get('extra_attempts', 0)+1
-        assert minimum_size == expected_size
+        native_height = source_height if film["id"]==1 else 2160
+        assert minimum_size == video_settings.SIZES[min(native_height,1080)]
         if extra_mode == 'render-fails' and slot >= 3:
             return None  # exercise failed second decoding with a missing third
         if extra_mode == 'raises':
@@ -299,9 +301,12 @@ def test_produce_keeps_cta_between_reviews_and_retimes_metadata(monkeypatch, tmp
         make(target, seconds)
 
     def cold_open_plan(selector, pools, shot_lookup, text, action, dialogue=None, seconds=5):
-        assert seconds == 5
+        assert seconds in {cli.COLD_OPEN_SECONDS,6.0}
         records['cold_open_planned'] = True
-        return [{'source': str(pools[0][0]), 'start': 40, 'duration': seconds, 'muted': True, 'film_index': 0}]
+        available=[i for i,pool in enumerate(pools) if pool]
+        selected=available[:3]
+        return [{'source':str(pools[i][0]),'start':40,'duration':seconds/len(selected),
+                 'muted':True,'film_index':i} for i in selected]
 
     def choose_preview(selector, sources, shot_lookup, text, seconds, action, dialogue=None):
         assert seconds == 5.0
@@ -405,7 +410,13 @@ def test_produce_keeps_cta_between_reviews_and_retimes_metadata(monkeypatch, tmp
         records.setdefault('rank_labels', []).append({'title': title, 'rank': rank, 'year': year})
         path.write_bytes(b'label')
 
-    monkeypatch.setattr(cli, 'inspect_sources', lambda paths: [{"file": p.name, "width": round((source_height if i==0 else 2160)*16/9), "height": source_height if i==0 else 2160} for i,p in enumerate(paths)])
+    def source_probe(path):
+        film_id = int(Path(path).stem.split("-")[1])
+        native_height = source_height if film_id == 1 else 2160
+        return {"streams":[{"codec_type":"video","width":round(native_height*16/9),
+                            "height":native_height}]}
+    # All quality consumers see the same per-file dimensions; fixture bytes are not video.
+    monkeypatch.setattr(video_settings,"probe",source_probe)
     monkeypatch.setattr(cli, 'voice_reference', reference_for)
     monkeypatch.setattr(cli, 'duration', lambda path: durations[str(path)])
     monkeypatch.setattr(speech_recovery, 'duration', lambda path: durations[str(path)])
@@ -604,10 +615,11 @@ def test_produce_keeps_cta_between_reviews_and_retimes_metadata(monkeypatch, tmp
     assert events[0]['type'] == 'brand-ident'
     assert events[1]['type'] == 'cold-open'
     assert events[0]['start'] == 0
-    assert sum(event['duration'] for event in events if event['type'] == 'cold-open') == pytest.approx(5)
+    assert sum(event['duration'] for event in events if event['type'] == 'cold-open') == pytest.approx(cli.COLD_OPEN_SECONDS)
+    assert len({event['film'] for event in events if event['type']=='cold-open'}) >= min(2,count)
     assert records['parts'][1] == records['trailer_renders'][0]['target']
     assert records['trailer_renders'][0]['muted'] is True
-    assert min(cue['start'] for cue in written_cues) == pytest.approx(7.3/timeline['speed'])
+    assert min(cue['start'] for cue in written_cues) == pytest.approx((2.3+cli.COLD_OPEN_SECONDS)/timeline['speed'])
     assert written_cues[0]['text'] == first
     previews = [event for event in events if event['type'] == 'review-preview']
     assert len(previews) == count
