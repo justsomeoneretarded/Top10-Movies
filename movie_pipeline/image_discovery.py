@@ -84,7 +84,7 @@ def search(film: dict) -> list[dict]:
 def read_image(url: str, cache: Path):
     if not public_url(url):
         return None
-    target=cache/(hashlib.sha256(url.encode()).hexdigest()[:24]+".jpg")
+    target=cache/(hashlib.sha256(("photo-v2:"+url).encode()).hexdigest()[:24]+".jpg")
     if target.exists():
         try:
             return Image.open(target).convert("RGB")
@@ -113,7 +113,10 @@ def read_image(url: str, cache: Path):
             image=Image.open(BytesIO(data))
             if image.width*image.height>40_000_000 or image.width<800 or image.height<450:
                 return None
-            image=image.convert("RGB")
+            from .thumbnail_checks import normalize_photo
+            image=normalize_photo(image)
+            if image is None:
+                return None
             image.thumbnail((1800,1800),Image.Resampling.LANCZOS)
             image.save(target,quality=94)
             return image

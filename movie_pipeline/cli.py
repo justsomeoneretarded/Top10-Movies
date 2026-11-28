@@ -33,10 +33,13 @@ from .video_settings import (
     download_ceiling,
     export_size,
     inspect_sources,
+    discovery_size,
+    choose_export_from_pools,
+    source_quality_report,
     require_disk,
 )
 
-COLD_OPEN_SECONDS = 5.0
+COLD_OPEN_SECONDS = 9.0
 REVIEW_PREVIEW_SECONDS = 5.0
 IMPACT_SECONDS = 3.2
 TEASE_SECONDS = 3.0  # a flash of number one at the end of the intro: a reason to stay to the end
@@ -307,6 +310,7 @@ def produce(title: str, brief: str, movies: str, work: Path, output: Path):
         best_intro_sources,
         choose_from_sources,
         primary_fallback_plan,
+        promote_source_pool,
     )
     from .speech_recovery import SpeechRecovery, SpeechRecoveryError
     from .voice import Narrator, captions
@@ -351,8 +355,9 @@ def produce(title: str, brief: str, movies: str, work: Path, output: Path):
                 with download_budget.claim(Path("work/footage")) as reserved:
                     if not reserved:
                         return None
-                    return (download_secondary(film, Path("work/footage"), primary, (width, height)) if round_number == 2 else
-                            download_secondary(film, Path("work/footage"), primary, (width, height),
+                    minimum_size = discovery_size(primary, ceiling)
+                    return (download_secondary(film, Path("work/footage"), primary, minimum_size) if round_number == 2 else
+                            download_secondary(film, Path("work/footage"), primary, minimum_size,
                                                existing=pools[i][1:], slot=round_number))
             except Exception as exc:  # noqa: BLE001 -- an optional extra must never discard a usable first trailer
                 print(f"Trailer {round_number} download skipped for {film['title']} ({type(exc).__name__}).", flush=True)
@@ -370,8 +375,6 @@ def produce(title: str, brief: str, movies: str, work: Path, output: Path):
                     print(f"Keeping {len(pools[i])} trailer(s) for {film['title']}; optional trailer {round_number} was not accepted.", flush=True)
                     continue
                 details = inspect_sources([extra])[0]
-                if min(details["height"], details["width"]*9/16) * MAX_UPSCALE < height:
-                    raise PipelineError("Optional trailer is too far below the selected export resolution.")
                 extra_shots = analyse(extra, extra.with_suffix(".shots.json"))
                 require_disk(work, spec.target)
                 pools[i].append(extra)
@@ -385,10 +388,20 @@ def produce(title: str, brief: str, movies: str, work: Path, output: Path):
                         if path.is_file():
                             path.unlink(missing_ok=True)
                 print(f"Trailer {round_number} skipped for {film['title']}; keeping the accepted trailers.", flush=True)
+    pools = [promote_source_pool(pool, ceiling=ceiling) for pool in pools]
+    trailers = [pool[0] for pool in pools]
+    shot_sets = [shot_lookup[str(path)] for path in trailers]
+    width, height = choose_export_from_pools(pools, ceiling)
+    os.environ["VIDEO_RESOLUTION"] = f"{width}x{height}"
+    sources = []
+    for film, pool in zip(films,pools):
+        for position, detail in enumerate(inspect_sources(pool)):
+            detail.update(film=film["title"],role="primary" if position==0 else f"extra-{position+1}")
+            sources.append(detail)
     quality_report = {"try_4k": ceiling == 2160, "ceiling_height": ceiling,
                       "sources": sources, "export_width": width, "export_height": height}
     save_json(work / "quality-report.json", quality_report)
-    print(f"Auto quality: {width}x{height}; highest shared primary-source resolution up to {ceiling}p. Optional extra trailers meet this quality.", flush=True)
+    print(f"Auto quality: {width}x{height}; chosen after accepted footage rounds and same-title motion promotion, up to {ceiling}p.", flush=True)
     from . import scenes
     if scenes.enabled():
         described = 0
@@ -578,6 +591,9 @@ def produce(title: str, brief: str, movies: str, work: Path, output: Path):
                              for film, pool in zip(films, pools) for source in pool}
     selector.peak_weight = {"horror": 1.1, "action": 1.1, "thriller": 1.0, "adventure": 0.9, "scifi": 0.9, "fantasy": 0.9}.get(genre, 0.6)
     selector.titles = {str(source): film["title"] for film, pool in zip(films, pools) for source in pool}
+    from .editorial_quality import genre_for_film
+    selector.peak_genres = {str(source):genre_for_film(film,genre)
+                            for film,pool in zip(films,pools) for source in pool}
     for film, trailer, shots in zip(films, trailers, shot_sets):
         selector.index(trailer, shots)
         selector.people[str(trailer)] = film.get("cast", [])
@@ -665,6 +681,22 @@ def produce(title: str, brief: str, movies: str, work: Path, output: Path):
         opening = cold_open_plan(selector, pools, shot_lookup, title+". "+brief, action,
                                  dialogue=dialogue, seconds=COLD_OPEN_SECONDS)
         opening_seconds = sum(shot["duration"] for shot in opening)
+    opening_titles = {clip["film_index"] for clip in opening}
+    if len(opening_titles) < 2 and len(pools) >= 2:
+        # Optional audio analysis may be sparse; still show another title with music only.
+        other_pools = [[] if i in opening_titles else pool for i,pool in enumerate(pools)]
+        try:
+            additions = cold_open_plan(selector,other_pools,shot_lookup,title+". "+brief,action,
+                                       dialogue=dialogue,seconds=6.0)
+            opening.extend(additions[:max(0,3-len(opening))])
+            opening_seconds = sum(clip["duration"] for clip in opening)
+        except (PipelineError,OSError,RuntimeError,ValueError):
+            print("Opening diversity limited by usable footage; keeping the verified opening.",flush=True)
+    if native_plan:
+        native_plan["opening"] = opening
+        native_plan["report"]["opening_titles"] = [films[c["film_index"]]["title"] for c in opening]
+        native_plan["report"]["opening_seconds"] = opening_seconds
+        save_json(work/"native-scenes.json",native_plan)
     for i, section in enumerate(script["sections"]):
         if section["kind"] == "film" and i not in previews:
             previews[i] = choose_preview(selector, pools[section["film"]], shot_lookup,
@@ -1149,6 +1181,8 @@ def produce(title: str, brief: str, movies: str, work: Path, output: Path):
         except Exception as exc:  # noqa: BLE001 -- the report is advisory
             notice("Review report skipped", f"{type(exc).__name__}: {str(exc)[-300:]}", "warning")
     save_json(work / "timeline.json", {"speed": speed, "events": timeline, "chapters": chapters})
+    from .editorial_quality import write_editorial_report
+    write_editorial_report(output, work, films, script, timeline, speed=speed)
     for part in parts:
         part.unlink(missing_ok=True)
     validate_package(output, spec=spec)

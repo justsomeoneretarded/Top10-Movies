@@ -16,7 +16,7 @@ import numpy as np
 
 RATE = 48000
 CONTROL_RATE = 100  # gain automation points per second
-RAMP_SECONDS = 0.45
+RAMP_SECONDS = 0.8
 
 # Multipliers on the quiet base bed (about 20 dB under narration).
 MUSIC_LEVELS = {
@@ -61,6 +61,19 @@ def gain_curve(timeline: list[dict], speed: float, total: float, ending_start: f
         a, b = max(0, round(start * CONTROL_RATE)), min(points, round(end * CONTROL_RATE))
         if b > a:
             target[a:b] = segment_level(entry, top_title)
+    # Start a gentle duck before native sound, and release after the complete scene.
+    for entry in timeline:
+        kind = entry.get("type")
+        shots = entry.get("shots") or [{}]
+        native = kind == "trailer-audio" or (kind in {"cold-open","review-preview"}
+                  and not shots[0].get("muted", True) and not shots[0].get("still"))
+        if not native:
+            continue
+        start = float(entry.get("start",0))/speed
+        end = start + float(entry.get("duration",0))/speed
+        a = max(0, round((start-RAMP_SECONDS-.1)*CONTROL_RATE))
+        b = min(points, round((end+.15)*CONTROL_RATE))
+        target[a:b] = np.minimum(target[a:b], segment_level(entry,top_title))
     target[max(0, round(ending_start * CONTROL_RATE)):] = MUSIC_LEVELS["ending"]
     window = max(1, round(RAMP_SECONDS * CONTROL_RATE))
     padded = np.pad(target, (window, window), mode="edge")
