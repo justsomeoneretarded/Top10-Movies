@@ -20,6 +20,9 @@ def complete_window(candidate: dict, cues: list[dict], extent: tuple[float,float
     """Grow to full recognized utterances instead of truncating their words."""
     start,end=candidate["start"],candidate["start"]+candidate["duration"]
     low,high=extent
+    if not (all(math.isfinite(value) for value in (start,end,low,high))
+            and 0 <= low <= start < end <= high):
+        return None
     ordered=sorted(cues,key=lambda c:c.get("start",0))
     indices=[i for i,c in enumerate(ordered) if c.get("end",0)>start-.12 and c.get("start",high)<end+.12]
     relevant=[]
@@ -33,10 +36,12 @@ def complete_window(candidate: dict, cues: list[dict], extent: tuple[float,float
         while last+1<len(ordered) and not terminal(ordered[last]) and ordered[last+1]["start"]-ordered[last]["end"]<.8:
             last+=1
         relevant=ordered[first:last+1]
-        start=min(start,relevant[0]["start"]-.14)
-        end=max(end,relevant[-1]["end"]+.20)
-        if start<low+.04 or end>high-.04:
+        spoken_start=relevant[0]["start"]-.14
+        spoken_end=relevant[-1]["end"]+.20
+        if spoken_start<low+.04 or spoken_end>high-.04:
             return None
+        start=min(start,spoken_start)
+        end=max(end,spoken_end)
         if end-start>22 or not terminal(relevant[-1]):
             return None
     if not 3 <= end-start <= 22:
@@ -123,15 +128,19 @@ def _enrich(candidate, dialogue, recognizer, work):
         pass
     if not any(stream.get("codec_type") == "audio" for stream in probe(source).get("streams", [])):
         return None
+    coherent_low=float(candidate.get("coherent_start",candidate["start"]))
+    coherent_high=float(candidate.get("coherent_end",candidate.get("scene_end",candidate["start"]+candidate["duration"])))
+    if not 0<=coherent_low<coherent_high<=candidate["extent"]+.05:
+        return None
     if str(source) in dialogue:
         cues=dialogue[str(source)]
-        extent=(0.0,candidate["extent"])
+        extent=(coherent_low,coherent_high)
     else:
         if recognizer is None:
             return None
         low=max(0,candidate["start"]-2)
         high=min(candidate["extent"], candidate["start"]+candidate["duration"]+2)
-        token=key(source.name,source.stat().st_size,round(low,3),round(high,3),"native-v1")
+        token=key(source.name,source.stat().st_size,round(low,3),round(high,3),"native-v2-coherent")
         cache=work/f"{token}.json"
         if cache.exists():
             cues=json.loads(cache.read_text())
@@ -145,7 +154,7 @@ def _enrich(candidate, dialogue, recognizer, work):
                 save_json(cache,cues)
             finally:
                 audio.unlink(missing_ok=True)
-        extent=(low,high)
+        extent=(max(low,coherent_low),min(high,coherent_high))
     return complete_window(candidate,cues,extent)
 
 def _usable(selector,clip,shot_lookup):
