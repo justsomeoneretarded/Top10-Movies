@@ -206,6 +206,10 @@ def plan_episode(selector,pools,shot_lookup,films,sections,speech,dialogue,recog
         for row in sorted(options.get(index,[]), key=peak_rank, reverse=True):
             if len(chosen)>=wanted or examined>=max(6,wanted*2):
                 break
+            # A routine conversation cannot become the hook merely because all strong scenes were used in the opening.
+            strong_available = any(c.get("semantic_strength",0) > .015 for c in options.get(index,[]))
+            if not chosen and strong_available and row.get("semantic_strength",0) <= .015:
+                continue
             candidate={**row,"film_index":index}
             if getattr(selector,"visual_freshness",lambda *_:1)(Path(candidate["source"]),candidate["start"],candidate["duration"]) < .8:
                 continue
