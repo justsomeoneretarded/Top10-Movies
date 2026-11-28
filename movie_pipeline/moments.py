@@ -115,6 +115,8 @@ def candidates(selector,pool,shot_lookup,film):
                                "coherent_start":start,"coherent_end":end,
                                "score":score,"action_strength":strength,
                                "motion":float(np.mean([shots[j].get("motion",0) for j in indices])),
+                               "entry_energy":float(picture_rank[indices[0]]),"exit_energy":float(picture_rank[indices[-1]]),
+                               "entry_motion":float(shots[indices[0]].get("motion",0)),"exit_motion":float(shots[indices[-1]].get("motion",0)),
                                "film_index":None,"scene_index":i,"scene_end":end,
                                "extent":max(float(x["end"]) for x in shots),
                                "muted":True,"cues":[]})
