@@ -1,0 +1,82 @@
+name: Inspect existing production evidence
+on:
+  push:
+    branches: [diagnostics/quality-audit-20261130t055538z]
+    paths: [.github/workflows/inspect-existing-evidence.yml, scripts/inspect_existing_evidence.py]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - case: "original-scifi"
+            run_id: "46303777954"
+            artifact: "movie-video-8"
+            speech: ""
+            sample_plan: "{\"intro_end\":46.5,\"chapters\":[{\"start\":0,\"title\":\"Intro\"},{\"start\":46.5,\"title\":\"#5 Coherence (2013)\"},{\"start\":89.966667,\"title\":\"#4 Predestination (2014)\"},{\"start\":132.333333,\"title\":\"#3 The Prestige (2006)\"},{\"start\":178.33333299999998,\"title\":\"#2 Arrival (2016)\"},{\"start\":232.69999899999996,\"title\":\"#1 Inception (2010)\"},{\"start\":289.9,\"title\":\"Outro\"}]}"
+          - case: "original-action-shows"
+            run_id: "46306811783"
+            artifact: "reliable-checkpoint-46306811783-1-0010"
+            speech: "speech-diagnostics-9"
+            sample_plan: "{\"intro_end\":20,\"chapters\":[]}"
+          - case: "original-action-films"
+            run_id: "46306917203"
+            artifact: "movie-video-10"
+            speech: ""
+            sample_plan: "{\"intro_end\":23.200000000000003,\"chapters\":[{\"start\":0,\"title\":\"Intro\"},{\"start\":23.200000000000003,\"title\":\"#6 Tom Clancy's Jack Ryan: Ghost War (2026)\"},{\"start\":86,\"title\":\"#5 War Machine (2026)\"},{\"start\":132.466667,\"title\":\"#4 Crime 101 (2026)\"},{\"start\":171.033333,\"title\":\"#3 The Bluff (2026)\"},{\"start\":229.133333,\"title\":\"#2 The Wrecking Crew (2026)\"},{\"start\":292.633334,\"title\":\"#1 The Rip (2026)\"},{\"start\":333.200001,\"title\":\"Outro\"}]}"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install media readers only
+        run: |
+          python -m pip install --disable-pip-version-check -q 'Pillow>=11,<12'
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y ffmpeg; fi
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          run-id: ${{ matrix.run_id }}
+          github-token: ${{ github.token }}
+          path: payload
+      - uses: actions/download-artifact@v4
+        if: matrix.speech != ''
+        continue-on-error: true
+        with:
+          name: ${{ matrix.speech }}
+          run-id: ${{ matrix.run_id }}
+          github-token: ${{ github.token }}
+          path: payload/speech
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: runner-diagnostics-*
+          run-id: ${{ matrix.run_id }}
+          github-token: ${{ github.token }}
+          path: payload/runner
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: audio-inspection-*
+          run-id: ${{ matrix.run_id }}
+          github-token: ${{ github.token }}
+          path: payload/audio
+      - uses: actions/download-artifact@v4
+        if: contains(github.repository, 'gemni')
+        continue-on-error: true
+        with:
+          pattern: gemini-usage-*
+          run-id: ${{ matrix.run_id }}
+          github-token: ${{ github.token }}
+          path: payload/usage
+      - name: Read existing reports and sample finished exports
+        env:
+          AUDIT_CASE: ${{ matrix.case }}
+          AUDIT_SAMPLE_PLAN: ${{ matrix.sample_plan }}
+        run: python scripts/inspect_existing_evidence.py
