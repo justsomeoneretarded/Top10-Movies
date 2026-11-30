@@ -1141,6 +1141,7 @@ def produce(title: str, brief: str, movies: str, work: Path, output: Path):
         offset += seconds
     except (PipelineError, OSError, StopIteration, KeyError, ValueError) as exc:
         print(f"End screen skipped ({type(exc).__name__}); the final hold remains.", flush=True)
+    save_json(output / "selected-window-review.json", getattr(selector, "window_review", {"status": "not_available"}))
     del selector
     gc.collect()
     print("Mixing and exporting final video", flush=True)
@@ -1217,7 +1218,6 @@ def produce(title: str, brief: str, movies: str, work: Path, output: Path):
     save_json(work / "timeline.json", {"speed": speed, "events": timeline, "chapters": chapters})
     from .editorial_quality import write_editorial_report
     write_editorial_report(output, work, films, script, timeline, speed=speed)
-    save_json(output / "selected-window-review.json", getattr(selector, "window_review", {"status": "not_available"}))
     save_json(output / "story-review.json", script.get("package", {}).get("story_review", {"status": "not_available"}))
     for part in parts:
         part.unlink(missing_ok=True)
