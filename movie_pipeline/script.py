@@ -16,7 +16,7 @@ from .timing import narration_words
 from .editorial_quality import WRITING_CONTRACT, source_evidence, edit_episode, thought_paragraphs
 from .plot_context import character_names, plot_material, remove_credit_sentences, story_text
 
-SCRIPT_POLICY_VERSION = 9
+SCRIPT_POLICY_VERSION = 10
 DELIVERIES = ("hype", "normal", "dramatic", "calm")
 OPENING = "a punchy opening hook, without listing every title"
 CLOSING = "a short closing thought and one audience question"
@@ -444,6 +444,8 @@ class Writer:
                 pass
         refreshed.setdefault("package", {})["script_policy_version"] = SCRIPT_POLICY_VERSION
         from .packaging import refresh_availability
+        from .story_review import review_script
+        refreshed = review_script(self, title, brief, films, refreshed)
         return refresh_availability(refreshed, films)
 
     def ask(self, prompt: str, schema: dict, *, temperature: float = 0.65, num_ctx: int = 8192, num_predict: int = 2300) -> dict:
@@ -633,12 +635,16 @@ class Writer:
     def narration(self, topic: str, brief: str, label: str, facts: dict, target: int | None) -> list[str]:
         opening, closing = label == OPENING, label == CLOSING
         goal = target if isinstance(target, (int, float)) and target > 0 else None
+        if goal is None and facts.get("soft_review_word_goal"):
+            goal = facts["soft_review_word_goal"]  # guidance only; never pad or reject a shorter useful review
         visible = narration_material({name: value for name, value in facts.items() if name not in {"titles", "other_titles"}})
         visible["source_evidence"] = source_evidence(facts)
         visible.pop("episode_plan", None)
+        visible.pop("available_scenes", None)
+        visible["source_evidence"].pop("editorial_guidance", None)  # clip labels are not spoken plot facts
         if opening or closing:
             visible["count"] = max(1, facts.get("count") or len(facts.get("titles", [])))
-        cache = self.cache_dir / f"{key('narration-v14-grounded', self.model, topic, brief, label, visible, goal)}.json" if self.cache_dir else None
+        cache = self.cache_dir / f"{key('narration-v15-evidence', self.model, topic, brief, label, visible, goal)}.json" if self.cache_dir else None
         if cache and cache.exists():
             saved = narration_paragraphs(json.loads(cache.read_text()))
             if not opening and not closing:
@@ -926,7 +932,8 @@ class Writer:
                     for name, value in plan["entries"][str(index + 1)].items()
                     if name in {"hook", "standout_facts", "standout_scene"}
                     and isinstance(value, (str, list))}
-            words = None if automatic else max(1, round(per_film * weights[index]))
+            facts["soft_review_word_goal"] = max(1, round(per_film * weights[index]))
+            words = None if automatic else facts["soft_review_word_goal"]
             paragraphs = []
             # Bound each model request so long runtimes do not exceed its output limit.
             chunks = 1 if words is None else max(1, (words + 239) // 240)

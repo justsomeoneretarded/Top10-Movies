@@ -25,6 +25,7 @@ def test_voicing_confusions_pass_but_other_words_do_not():
     "Number 5 Banditos",
     "Number five, Banditos.",
     "Number five, Bandidos.",
+    "5. Banditos",  # ASR may omit the rank label while preserving the exact number/title.
 ])
 def test_failed_production_announcement_variants_match_completely(heard):
     result = speech_check("Number 5: Bandidos.", [{"start": 0, "end": 2, "text": heard}])
@@ -38,7 +39,7 @@ def test_failed_production_announcement_variants_match_completely(heard):
     "Number five",
     "Number five bananas",
     "Number four Banditos",
-    "5. Banditos",
+    "6. Banditos",  # A different numerical rank is still rejected.
     "Banditos",
     "Number five Banditos. Number five Banditos.",
 ])
