@@ -519,6 +519,16 @@ def speech_check(expected: str, cues: list[dict]) -> dict:
     planned = _speech_tokens(spoken_form(expected))
     transcript = " ".join(cue.get("text", "") for cue in cues)
     heard = _speech_tokens(spoken_form(transcript))
+    # ASR often writes a standalone spoken rank as "1. Title", omitting
+    # the label "Number". Normalize that label only when both ranks agree.
+    # Never drop the rank/title or alter ordinary review prose.
+    rank_only = (bool(re.match(r"^Number\s+\d{1,2}\s*:\s*\S", expected.strip(), re.I))
+                 and len(sentences(expected)) == 1)
+    rank_label_normalized = False
+    if (rank_only and len(planned) >= 3 and planned[0] == "number"
+            and planned[1].isdigit() and heard and heard[0] == planned[1]):
+        planned = planned[1:]
+        rank_label_normalized = True
     absent_edge = {"accepted": False, "matched": 0, "required": max(1, (min(8, len(planned))+1)//2),
                    "unmatched_tokens": len(planned)}
     result = {"accepted": False, "coverage": 0.0, "precision": 0.0,
@@ -528,6 +538,7 @@ def speech_check(expected: str, cues: list[dict]) -> dict:
     if not planned or not heard:
         return result
     matched, heard_matches = _aligned_tokens(planned, heard)
+    result["rank_label_normalized"] = rank_label_normalized
     result["coverage"] = len(matched)/len(planned)
     result["precision"] = len(heard_matches)/len(heard)
     longest_missing = current_missing = 0
@@ -545,7 +556,9 @@ def speech_check(expected: str, cues: list[dict]) -> dict:
         count = sum(index in matched for index in indices)
         result[name] = {"accepted": omitted <= edge_allowance and count >= required,
                         "matched": count, "required": required, "unmatched_tokens": omitted}
-    if result["coverage"] < .72:
+    if rank_only and (len(matched) != len(planned) or len(heard_matches) != len(heard)):
+        result["reason"] = "incomplete_or_wrong_rank_title"
+    elif result["coverage"] < .72:
         result["reason"] = "coverage"
     elif not result["opening"]["accepted"]:
         result["reason"] = "opening"
