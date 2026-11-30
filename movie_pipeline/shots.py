@@ -140,7 +140,10 @@ def text_card_kind(text: str) -> str | None:
     """'rating', 'promo' or 'text' for rating cards, release/studio cards and other text slates."""
     if re.search(r"rated\s+(?:g|pg|pg-13|r|nc-17)\b|\bmpa\b|approved for|audiences|restricted|under 17", text, re.IGNORECASE):
         return "rating"
-    if CARD_TEXT.search(text) or re.search(r"\b(?:the )?(?:director|producer|creators?) of\b",text,re.I):
+    if (CARD_TEXT.search(text) or re.search(r"\b(?:the )?(?:directors?|producers?|creators?) of\b",text,re.I)
+            or re.search(r"[★☆]{2,}|\*{3,}", text)
+            or re.fullmatch(r"\s*[\"“”‘’'][A-Z][A-Z !,.-]{4,45}[\"“”‘’'](?:\s*[-–—]?\s*[A-Za-z .]+)?\s*", text)):
+
         return "promo"
     if re.fullmatch(r"\s*(?:AND|WITH|STARRING)\s+[A-Z0-9\s\'\"‘’“”.,-]{5,}",text.strip()):
         return "promo"
@@ -183,11 +186,11 @@ def analyse(path: Path, cache: Path) -> list[dict]:
     combined: the trailer's scare/impact beats) and ``text_card`` for rating, release or
     studio cards found by OCR, which never reach the edit.
     """
-    cache = cache.with_name(cache.stem + ".calm-v6.json")
+    cache = cache.with_name(cache.stem + ".calm-v7.json")
     length = duration(path)
     # Cross-run cache (restored by the workflow): the same video file, recognised by its name,
     # size and length, is never analysed twice.
-    shared = Path(os.getenv("ANALYSIS_CACHE", "work/analysis-cache")) / f"{path.stem}-{path.stat().st_size}-{length:.2f}.calm-v6.json"
+    shared = Path(os.getenv("ANALYSIS_CACHE", "work/analysis-cache")) / f"{path.stem}-{path.stat().st_size}-{length:.2f}.calm-v7.json"
     if cache.exists():
         shots = json.loads(cache.read_text())
         if not shared.exists():
@@ -289,7 +292,7 @@ def analyse(path: Path, cache: Path) -> list[dict]:
             image = cv2.imdecode(sampled[tick], cv2.IMREAD_COLOR)
             small = cv2.cvtColor(cv2.resize(image, (160, 90)), cv2.COLOR_BGR2GRAY)
             # Rating, release and studio cards sit on dark or plain backgrounds; only those are read.
-            if float(small.mean()) < 80 or float(small.std()) < 40:
+            if shots.index(shot) < 64:  # bright credit/review cards need OCR too; later picks receive interval checks
                 kind = text_card_kind(frame_text(Image.fromarray(cv2.cvtColor(image, cv2.COLOR_BGR2RGB))))
         if kind:
             shot["text_card"] = kind
@@ -458,7 +461,8 @@ class ShotSelector:
             if getattr(self,"_card_text_features",None) is None:
                 prompts = ["A movie or television show title card: large title lettering on a plain background.",
                            "A production company, TV channel or streaming service logo on a plain background.",
-                           "A cinematic scene with people, places, action, or a dramatic landscape."]
+                           "A cinematic scene with people, places, action, or a dramatic landscape.",
+                           "A promotional movie poster or composite key art with arranged actor portraits and printed lettering."]
                 inputs = self.processor(text=prompts,return_tensors="pt",padding=True,truncation=True)
                 with self.torch.inference_mode():
                     vector = self.model.get_text_features(**inputs)
@@ -471,6 +475,9 @@ class ShotSelector:
                 ("promo" if row[1] > row[0] else "title")
                 if max(row[0],row[1]) >= .27 and max(row[0],row[1])-row[2] >= .055 else None
                 for row in scores]
+            for i, row in enumerate(scores):
+                if len(row) > 3 and row[3] >= .27 and row[3]-row[2] >= .08:
+                    self.cards[str(path)][i] = "promo"
         except (AttributeError,RuntimeError,TypeError,ValueError):
             scores = None
             self.cards[str(path)] = [None]*len(self.features[str(path)])
@@ -507,6 +514,10 @@ class ShotSelector:
         for index,kind in enumerate(self.cards[str(path)]):
             if kind:
                 self.reserve(path,shots[index]["start"],shots[index]["end"]-shots[index]["start"],"card-exclusion")
+
+    def window_clean(self, path: Path, start: float, seconds: float, *, still=False) -> bool:
+        from .window_review import clean_window
+        return clean_window(self, path, start, seconds, still=still)
 
     def card_kind(self, path: Path, index: int) -> str | None:
         values = getattr(self,"cards",{}).get(str(path),[])
@@ -776,6 +787,11 @@ class ShotSelector:
                 length += extra
             freeze = min(freeze,max(0,length-.1))
             chosen_start = (start+end)/2 if still else start
+            if not self.window_clean(path, chosen_start, max(.05, length-freeze), still=still):
+                allowed.remove(index)
+                if not allowed:
+                    break
+                continue
             cut = {"start":chosen_start,"duration":length,"freeze":freeze,"still":bool(still),
                    "visual_reason":"portrait-hold" if portrait else ("detail-hold" if detail else
                         ("spaced-source-reuse" if reused else "fresh-script-match"))}

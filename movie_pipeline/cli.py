@@ -240,7 +240,7 @@ def setup_run(title: str, brief: str, movies: str, work: Path, output: Path, sta
     reference = voice_reference(narrator, Path(os.getenv("VOICE_DIR", "assets/voices")))
     # Include the resolver policy and writing model so stale identities/scripts are not reused.
     script_model = os.getenv("SCRIPT_MODEL", "gemma4:12b")
-    run_key = key("pipeline-v15-scene-first-movie-ranks", os.getenv("NARRATION_SPEED", "1.2"), title, brief, movies, content_type, narrator, script_model, vars(spec), selected_tts_model(), key(reference.read_bytes().hex()))
+    run_key = key("pipeline-v15-scene-first-movie-ranks-evidence-v2", os.getenv("NARRATION_SPEED", "1.2"), title, brief, movies, content_type, narrator, script_model, vars(spec), selected_tts_model(), key(reference.read_bytes().hex()))
     work = work / run_key
     work.mkdir(parents=True, exist_ok=True)
     output.mkdir(parents=True, exist_ok=True)
@@ -1024,9 +1024,10 @@ def produce(title: str, brief: str, movies: str, work: Path, output: Path):
                         if cue["start"] >= native_clip["start"] and cue["end"] <= native_clip["start"]+seconds:
                             all_cues.append({"start": offset+cue["start"]-native_clip["start"],
                                              "end": offset+cue["end"]-native_clip["start"], "text": cue["text"]})
-                    timeline.append({"start": offset, "duration": seconds, "type": "trailer-audio",
+                    timeline.append({"start": offset, "duration": seconds,
+                                     "type": "visual-scene" if native_clip.get("muted") else "trailer-audio",
                                      "film": film["title"], "source_start": native_clip["start"],
-                                     "source": native_clip["source"], "native_verified": True, "separated": False})
+                                     "source": native_clip["source"], "native_verified": bool(native_clip.get("native_verified")), "separated": False})
                     parts.append(native_path)
                     used_video_sources.add(native_clip["source"])
                     offset += seconds
@@ -1140,6 +1141,7 @@ def produce(title: str, brief: str, movies: str, work: Path, output: Path):
         offset += seconds
     except (PipelineError, OSError, StopIteration, KeyError, ValueError) as exc:
         print(f"End screen skipped ({type(exc).__name__}); the final hold remains.", flush=True)
+    save_json(output / "selected-window-review.json", getattr(selector, "window_review", {"status": "not_available"}))
     del selector
     gc.collect()
     print("Mixing and exporting final video", flush=True)
@@ -1216,6 +1218,7 @@ def produce(title: str, brief: str, movies: str, work: Path, output: Path):
     save_json(work / "timeline.json", {"speed": speed, "events": timeline, "chapters": chapters})
     from .editorial_quality import write_editorial_report
     write_editorial_report(output, work, films, script, timeline, speed=speed)
+    save_json(output / "story-review.json", script.get("package", {}).get("story_review", {"status": "not_available"}))
     for part in parts:
         part.unlink(missing_ok=True)
     validate_package(output, spec=spec)
