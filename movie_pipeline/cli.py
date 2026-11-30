@@ -1024,9 +1024,10 @@ def produce(title: str, brief: str, movies: str, work: Path, output: Path):
                         if cue["start"] >= native_clip["start"] and cue["end"] <= native_clip["start"]+seconds:
                             all_cues.append({"start": offset+cue["start"]-native_clip["start"],
                                              "end": offset+cue["end"]-native_clip["start"], "text": cue["text"]})
-                    timeline.append({"start": offset, "duration": seconds, "type": "trailer-audio",
+                    timeline.append({"start": offset, "duration": seconds,
+                                     "type": "visual-scene" if native_clip.get("muted") else "trailer-audio",
                                      "film": film["title"], "source_start": native_clip["start"],
-                                     "source": native_clip["source"], "native_verified": True, "separated": False})
+                                     "source": native_clip["source"], "native_verified": bool(native_clip.get("native_verified")), "separated": False})
                     parts.append(native_path)
                     used_video_sources.add(native_clip["source"])
                     offset += seconds
