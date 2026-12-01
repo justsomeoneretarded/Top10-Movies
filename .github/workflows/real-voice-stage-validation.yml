@@ -1,0 +1,128 @@
+name: Real selected voice stage validation
+on:
+  push:
+    branches: [test/real-voice-stages]
+permissions:
+  contents: read
+concurrency:
+  group: real-voice-stage-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  VIDEO_TITLE: Selected voice stage technical validation
+  VIDEO_BRIEF: Technical narration verification with synthetic source metadata.
+  MOVIE_LIST: Synthetic One (2025); Synthetic Two (2026)
+  VIDEO_TYPE: Movies
+  NARRATOR: Warguy
+  NARRATION_SPEED: '1.2'
+  TTS_MODEL: original
+  SCRIPT_MODEL: gemma4:12b
+  VIDEO_MINUTES: Auto
+  TRY_4K: 'true'
+  AI_BACKEND: local
+  GEMINI_FREE_ONLY: 'true'
+  PIPELINE_PHASED: 'true'
+  HF_HUB_DISABLE_XET: '1'
+  HF_HOME: ${{ github.workspace }}/work/models/huggingface
+  TORCH_HOME: ${{ github.workspace }}/work/models/torch
+  TOKENIZERS_PARALLELISM: 'false'
+  PYTHONUNBUFFERED: '1'
+jobs:
+  leader:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      PIPELINE_PART: intro
+      CHECKPOINT_SCOPE: actual-voice-intro
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare disk
+        run: python3 -m scripts.runner_disk --stage produce
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - name: Install media libraries
+        timeout-minutes: 35
+        run: bash scripts/install_system_packages.sh ffmpeg libsndfile1 zstd
+      - name: Restore selected voice model cache
+        uses: actions/cache/restore@v4
+        with:
+          path: work/models
+          key: models-cpu-v3-thumbnails-${{ runner.os }}-original-gemma4:12b
+          restore-keys: models-cpu-v2-${{ runner.os }}-original-gemma4:12b
+      - name: Install pinned CPU voice stack
+        run: |
+          python -m pip install torch==2.6.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -e '.[voice]'
+          npm install --prefix .github/actions/resilient-production --omit=dev --ignore-scripts --no-audit --no-fund --no-package-lock
+      - name: Generate and strictly verify actual selected narration
+        uses: ./.github/actions/resilient-production
+        with:
+          command-json: '["python","-m","scripts.runner_guard","--log-dir","work/runner-diagnostics","--","python","-m","scripts.real_voice_stage_smoke"]'
+      - name: Technical proof and matched diagnostic audio
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-voice-stage-${{ env.PIPELINE_PART }}
+          path: |
+            real-voice-stage-report-*.json
+            work/stages/voices/
+            work/runner-diagnostics/
+            work/jobs/*/speech-checks/speech-verification.json
+          if-no-files-found: ignore
+          retention-days: 2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voice-stage-fixture
+          path: work/stages/
+          retention-days: 1
+  review:
+    needs: leader
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      PIPELINE_PART: film-0
+      CHECKPOINT_SCOPE: actual-voice-film-0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare disk
+        run: python3 -m scripts.runner_disk --stage produce
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - name: Install media libraries
+        timeout-minutes: 35
+        run: bash scripts/install_system_packages.sh ffmpeg libsndfile1 zstd
+      - name: Restore selected voice model cache
+        uses: actions/cache/restore@v4
+        with:
+          path: work/models
+          key: models-cpu-v3-thumbnails-${{ runner.os }}-original-gemma4:12b
+          restore-keys: models-cpu-v2-${{ runner.os }}-original-gemma4:12b
+      - name: Install pinned CPU voice stack
+        run: |
+          python -m pip install torch==2.6.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -e '.[voice]'
+          npm install --prefix .github/actions/resilient-production --omit=dev --ignore-scripts --no-audit --no-fund --no-package-lock
+      - uses: actions/download-artifact@v4
+        with:
+          name: voice-stage-fixture
+          path: work/stages
+      - name: Generate and strictly verify actual selected narration
+        uses: ./.github/actions/resilient-production
+        with:
+          command-json: '["python","-m","scripts.runner_guard","--log-dir","work/runner-diagnostics","--","python","-m","scripts.real_voice_stage_smoke"]'
+      - name: Technical proof and matched diagnostic audio
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-voice-stage-${{ env.PIPELINE_PART }}
+          path: |
+            real-voice-stage-report-*.json
+            work/stages/voices/
+            work/runner-diagnostics/
+            work/jobs/*/speech-checks/speech-verification.json
+          if-no-files-found: ignore
+          retention-days: 2
+
