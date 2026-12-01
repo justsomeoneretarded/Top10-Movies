@@ -1,0 +1,50 @@
+name: Optional planner timeout gate verification
+on:
+  push:
+    branches: [test/optional-plan-timeout-gate]
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - run: echo "Synthetic preparation"
+  sources:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - run: echo "Synthetic accepted-source preparation"
+  plan:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    continue-on-error: true
+    steps:
+      - name: Deliberately exceed this optional test job's limit
+        run: python3 -c "import time; time.sleep(90)"
+  script:
+    needs: [prepare, plan, sources]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.sources.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - run: echo "Required writer still runs after optional planner timeout"
+  verify:
+    needs: [prepare, plan, sources, script]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Inspect the actual hosted Actions gate outcomes
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          SCRIPT_RESULT: ${{ needs.script.result }}
+        run: |
+          python3 - <<'PY'
+          import os
+          print("Intentional optional planner result:", os.environ["PLAN_RESULT"])
+          print("Required writer gate result:", os.environ["SCRIPT_RESULT"])
+          assert os.environ["SCRIPT_RESULT"] == "success"
+          PY
