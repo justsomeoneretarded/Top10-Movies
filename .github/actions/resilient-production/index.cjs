@@ -13,6 +13,7 @@ const SECRET_KEY = /token|secret|password|passwd|cookie|api.?key|private.?key|au
 function redact(text, environment = process.env) {
   let result = String(text);
   for (const [name, value] of Object.entries(environment)) {
+    if (name.toUpperCase() === "TOKENIZERS_PARALLELISM") continue;
     if (SECRET_KEY.test(name) && value && value.length >= 4 && value.length <= 65536) {
       result = result.split(value).join('[REDACTED]');
     }
@@ -35,8 +36,14 @@ function warning(kind) {
   catch { process.stdout.write('::warning::' + message + '\n'); }
 }
 
+function checkpointRunId(environment = process.env) {
+  const scope = environment.CHECKPOINT_SCOPE || '';
+  if (scope && !/^[a-z][a-z0-9-]{0,63}$/.test(scope)) throw new Error('invalid_checkpoint_scope');
+  return String(environment.GITHUB_RUN_ID || '') + (scope ? '-' + scope : '');
+}
+
 function parseName(name, runId) {
-  const match = /^reliable-checkpoint-(\d+)-(\d+)-(\d+)$/.exec(name || '');
+  const match = /^reliable-checkpoint-(\d+(?:-[a-z][a-z0-9-]{0,63})?)-(\d+)-(\d+)$/.exec(name || '');
   if (!match || match[1] !== String(runId)) return null;
   const attempt = Number(match[2]), sequence = Number(match[3]);
   if (!Number.isSafeInteger(attempt) || !Number.isSafeInteger(sequence)) return null;
@@ -52,6 +59,13 @@ function sortCheckpoints(artifacts, runId) {
 
 function previousCheckpoint(artifacts, runId, attempt) {
   return sortCheckpoints(artifacts, runId).find(item => parseName(item.name, runId).attempt < Number(attempt));
+}
+
+function currentSequence(artifacts, runId, attempt) {
+  return artifacts.reduce((maximum, item) => {
+    const value = parseName(item.name, runId);
+    return value && value.attempt === Number(attempt) ? Math.max(maximum, value.sequence) : maximum;
+  }, 0);
 }
 
 function removableCheckpoints(artifacts, runId, uploadedName) {
@@ -154,6 +168,10 @@ async function artifactWorker(request) {
     } catch { /* successful upload remains usable if listing is unavailable */ }
     return { uploaded: true };
   }
+  if (request.operation === 'sequence') {
+    const { artifacts } = await client.listArtifacts();
+    return { sequence: currentSequence(artifacts, request.runId, request.attempt) };
+  }
   if (request.operation === 'restore') {
     const { artifacts } = await client.listArtifacts();
     const chosen = previousCheckpoint(artifacts, request.runId, request.attempt);
@@ -192,10 +210,10 @@ async function snapshot(python, log) {
     const archive = path.join(temporary, 'snapshot.tar.gz');
     await runBounded(python, ['-m', 'scripts.checkpoint_snapshot', 'create', '--output', archive], 45000);
     const sequence = String(++snapshot.sequence).padStart(4, '0');
-    const name = 'reliable-checkpoint-' + process.env.GITHUB_RUN_ID + '-' +
+    const name = 'reliable-checkpoint-' + checkpointRunId() + '-' +
       process.env.GITHUB_RUN_ATTEMPT + '-' + sequence;
     await callWorker({ operation: 'upload', name, archive, directory: temporary,
-      runId: process.env.GITHUB_RUN_ID }, temporary);
+      runId: checkpointRunId() }, temporary);
     process.stdout.write('Recovery checkpoint uploaded (' + name + ').\n');
   } catch { warning('upload unavailable'); }
   finally { if (temporary) { try { fs.rmSync(temporary, { recursive: true, force: true }); } catch { /* optional cleanup */ } } }
@@ -208,7 +226,7 @@ async function restore(python) {
     if (!runtimeAvailable()) { warning('restore unavailable'); return; }
     temporary = tempDirectory();
     const result = await callWorker({ operation: 'restore', directory: temporary,
-      runId: process.env.GITHUB_RUN_ID, attempt: process.env.GITHUB_RUN_ATTEMPT }, temporary);
+      runId: checkpointRunId(), attempt: process.env.GITHUB_RUN_ATTEMPT }, temporary);
     if (!result.restored) {
       process.stdout.write('No earlier-attempt recovery checkpoint in this workflow run.\n');
       return;
@@ -232,6 +250,19 @@ async function runProduction(python, intervalSeconds, command = null) {
   log.append('Guarded production starting; checkpoint artifacts are best effort.\n');
   // Persist already-warmed state before the long process starts. An immediate
   // host loss can still predate the first upload; no in-process hook can fix that.
+  // Continue this stage's numbering. Other parallel stages have independent
+  // prefixes and retention pools, so no worker can overwrite or delete theirs.
+  if (runtimeAvailable()) {
+    const temporary = tempDirectory();
+    try {
+      const result = await callWorker({ operation: 'sequence',
+        runId: checkpointRunId(), attempt: process.env.GITHUB_RUN_ATTEMPT }, temporary);
+      if (Number.isSafeInteger(result.sequence) && result.sequence >= 0) {
+        snapshot.sequence = Math.max(snapshot.sequence, result.sequence);
+      }
+    } catch { warning('checkpoint sequence unavailable'); }
+    finally { fs.rmSync(temporary, { recursive: true, force: true }); }
+  }
   await snapshot(python, log);
   const argv = command || [python, '-m', 'scripts.runner_guard', '--log-dir', 'work/runner-diagnostics',
     '--', 'bash', 'scripts/produce_guarded.sh'];
@@ -302,7 +333,7 @@ async function main() {
   return runProduction(python, interval, command);
 }
 
-module.exports = { redact, parseName, sortCheckpoints, previousCheckpoint, removableCheckpoints,
+module.exports = { checkpointRunId, redact, parseName, sortCheckpoints, currentSequence, previousCheckpoint, removableCheckpoints,
   BoundedLog, runBounded, signalCode, runProduction, callWorker };
 
 if (require.main === module) {

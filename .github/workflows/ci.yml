@@ -26,6 +26,10 @@ jobs:
         run: |
           python -m compileall -q movie_pipeline scripts
           pytest -q tests/test_quality_recovery_20261130.py tests/test_production.py tests/test_natural_narration.py tests/test_sound_alike.py --tb=short
+      - name: Check staged handoffs and parallel checkpoint isolation
+        run: |
+          node --test .github/actions/resilient-production/index.test.cjs
+          pytest -q tests/test_production_stages.py --tb=short
       - name: Run tests
         timeout-minutes: 25
         shell: bash

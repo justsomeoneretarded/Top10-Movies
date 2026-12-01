@@ -41,6 +41,8 @@ DIAGNOSTICS = {"production.log", "resources.jsonl"}
 def redact(text: str) -> str:
     """Mask known secret values and credentials commonly embedded in URLs/logs."""
     for name, value in os.environ.items():
+        if name.upper() == "TOKENIZERS_PARALLELISM":
+            continue
         if SECRET_KEY.search(name) and 4 <= len(value) <= 65536:
             text = text.replace(value, "[REDACTED]")
     text = TOKEN.sub("[REDACTED]", text)
