@@ -520,17 +520,27 @@ jobs:
         uses: ./.github/actions/resilient-production
       - uses: actions/upload-artifact@v4
         with:
+          overwrite: true
           name: stage-sources
           path: work/stages/sources/
           if-no-files-found: error
           retention-days: 1
       - uses: actions/upload-artifact@v4
         with:
+          overwrite: true
+          name: stage-source-analysis
+          path: work/stages/source-analysis/
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          overwrite: true
           name: stage-source-media
           path: work/stages/source-media/
           if-no-files-found: error
           retention-days: 1
       - name: Runner resource diagnostics
+        continue-on-error: true
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -621,11 +631,13 @@ jobs:
         uses: ./.github/actions/resilient-production
       - uses: actions/upload-artifact@v4
         with:
+          overwrite: true
           name: stage-draft-${{ matrix.part }}
           path: work/stages/drafts/${{ matrix.part }}.json
           if-no-files-found: error
           retention-days: 1
       - name: Runner resource diagnostics
+        continue-on-error: true
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -728,11 +740,13 @@ jobs:
         uses: ./.github/actions/resilient-production
       - uses: actions/upload-artifact@v4
         with:
+          overwrite: true
           name: stage-final
           path: work/stages/final/
           if-no-files-found: error
           retention-days: 1
       - name: Runner resource diagnostics
+        continue-on-error: true
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -871,11 +885,13 @@ jobs:
         run: python -m scripts.stage_voice_settings
       - uses: actions/upload-artifact@v4
         with:
+          overwrite: true
           name: stage-voice-intro
           path: work/stages/voices/intro/
           if-no-files-found: error
           retention-days: 1
       - name: Runner resource diagnostics
+        continue-on-error: true
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -1017,11 +1033,13 @@ jobs:
         uses: ./.github/actions/resilient-production
       - uses: actions/upload-artifact@v4
         with:
+          overwrite: true
           name: stage-voice-${{ matrix.part }}
           path: work/stages/voices/${{ matrix.part }}/
           if-no-files-found: error
           retention-days: 1
       - name: Runner resource diagnostics
+        continue-on-error: true
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -1180,6 +1198,10 @@ jobs:
           path: work/stages/sources
       - uses: actions/download-artifact@v4
         with:
+          name: stage-source-analysis
+          path: work/stages/source-analysis
+      - uses: actions/download-artifact@v4
+        with:
           name: stage-source-media
           path: work/stages/source-media
       - uses: actions/download-artifact@v4
@@ -1208,11 +1230,13 @@ jobs:
       - name: Downloadable video package
         uses: actions/upload-artifact@v4
         with:
+          overwrite: true
           name: movie-video-${{ github.run_number }}
           path: output/
           if-no-files-found: error
           retention-days: 2
       - name: Runner resource diagnostics
+        continue-on-error: true
         if: always()
         uses: actions/upload-artifact@v4
         with:
