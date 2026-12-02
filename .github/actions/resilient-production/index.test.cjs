@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { redact, previousCheckpoint, removableCheckpoints, BoundedLog, runProduction,
+const { redact, currentSequence, previousCheckpoint, removableCheckpoints, BoundedLog, runProduction,
   signalCode, callWorker } = require('./index.cjs');
 
 test('secret values, authorization and signed URL credentials are scrubbed', () => {
@@ -103,4 +103,44 @@ test('cloud signatures, credentials and encoded credential query keys are scrubb
     assert.equal(result.includes(value), false);
   }
   assert.equal(result.includes('v=public-video'), true);
+});
+
+test('sequential jobs continue checkpoint numbering without crossing attempts or runs', () => {
+  const names = ['reliable-checkpoint-42-1-0008', 'reliable-checkpoint-42-2-0002',
+    'reliable-checkpoint-42-2-0007', 'reliable-checkpoint-99-2-9999', 'unrelated'];
+  const artifacts = names.map(name => ({ name }));
+  assert.equal(currentSequence(artifacts, '42', '2'), 7);
+  assert.equal(currentSequence(artifacts, '42', '3'), 0);
+  assert.equal(currentSequence([], '42', '2'), 0);
+});
+
+test('a public tokenizer flag does not redact ordinary prose, while credentials remain masked', () => {
+  const prose = 'A false accusation becomes a true story. private-credential-value';
+  for (const setting of ['true','false']) {
+    const result = redact(prose, { TOKENIZERS_PARALLELISM: setting,
+      API_KEY: 'private-credential-value' });
+    assert.equal(result, 'A false accusation becomes a true story. [REDACTED]');
+  }
+  assert.equal(redact('false', { ACCESS_TOKEN: 'false' }), '[REDACTED]');
+});
+
+test('parallel worker checkpoint namespaces never cross restore or retention boundaries', () => {
+  const { checkpointRunId } = require('./index.cjs');
+  const first = checkpointRunId({ GITHUB_RUN_ID: '42', CHECKPOINT_SCOPE: 'voice-film-0' });
+  const second = checkpointRunId({ GITHUB_RUN_ID: '42', CHECKPOINT_SCOPE: 'voice-film-1' });
+  assert.equal(first, '42-voice-film-0');
+  const artifacts = [
+    { name: 'reliable-checkpoint-42-voice-film-0-1-0001' },
+    { name: 'reliable-checkpoint-42-voice-film-0-1-0002' },
+    { name: 'reliable-checkpoint-42-voice-film-0-1-0003' },
+    { name: 'reliable-checkpoint-42-voice-film-1-1-0001' },
+    { name: 'reliable-checkpoint-42-render-1-0001' },
+    { name: 'reliable-checkpoint-42-1-0001' }
+  ];
+  assert.equal(currentSequence(artifacts, first, 1), 3);
+  assert.equal(currentSequence(artifacts, second, 1), 1);
+  assert.equal(previousCheckpoint(artifacts, first, 2).name, artifacts[2].name);
+  assert.deepEqual(removableCheckpoints(artifacts, first, artifacts[2].name), [artifacts[0]]);
+  assert.equal(previousCheckpoint(artifacts, '42-outline', 2), undefined);
+  assert.throws(() => checkpointRunId({ GITHUB_RUN_ID: '42', CHECKPOINT_SCOPE: '../other' }));
 });
