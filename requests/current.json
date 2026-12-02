@@ -7,10 +7,10 @@
   "tts_model": "original",
   "duration_minutes": "Auto",
   "try_4k": true,
-  "request_id": "recovered-watchlists-20261130161004Z-Top10-Movies",
-  "batch_id": "recovered-watchlists-20261130161004Z",
+  "request_id": "parallel-stages-20261202-action-shows",
+  "batch_id": "parallel-stages-validation-20261202",
   "input_set": 1,
-  "previous_batch_id": "five-watchlists-20261129T202728Z",
-  "restart_of_run": 46306811783,
-  "validated_code_commit": "b5243bfcac8575a24ab7918df9d52fb23cd87b09"
+  "previous_batch_id": "recovered-watchlists-20261130161004Z",
+  "restart_of_run": 46458810442,
+  "validated_code_commit": "621ca34381a0c83db2a82e4c81e5b1767a7a6ff0"
 }
