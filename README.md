@@ -117,6 +117,27 @@ One **Run workflow** press starts several jobs on separate free runners:
 
 Warm-up jobs are optional: if one fails, produce does that part itself, so a failed warm-up only costs time.
 
+## Automatic YouTube upload
+
+Generate Video uploads the finished video by default (untick **Upload to YouTube** to skip it), the same way the
+soundtrack channel does. Before any work starts the run checks the login settings; after the video is finished,
+the `youtube` job uploads it as **private, scheduled** for the next free daily slot, then sets `thumbnail-01.jpg`,
+adds `subtitles.srt` as the English subtitle track and, if set, adds it to a playlist. A run never posts twice:
+every upload is tagged with its run, and running it again only finishes what was missed.
+
+| Setting | Kind | Purpose |
+|---|---|---|
+| `YOUTUBE_OAUTH_JSON` | secret | `{"client_id": "...", "client_secret": "...", "refresh_token": "..."}` for the channel (scope `youtube.force-ssl`) |
+| `YOUTUBE_CHANNEL_ID` | variable | The channel's `UC...` ID; the upload stops if the login is for another channel |
+| `YOUTUBE_PUBLISH_HOURS_UTC` | variable (optional) | Daily publish hours in UTC, e.g. `15` (default, 18:00 Ethiopia time) or `9,15` |
+| `YOUTUBE_PLAYLIST` | variable (optional) | Playlist to add each video to (created if missing) |
+
+To retry a failed upload, or post a run made with the box unticked, run **Publish a finished video to YouTube**
+with that run's ID (within 2 days, while its package is kept).
+
+End screens cannot be added automatically: YouTube's API has no end-screen support. In YouTube Studio open the
+video → Editor → End screen → **Import from video**, and pick an earlier video; it copies the whole layout in one click.
+
 ## Optional repository variables
 
 Set these in **Settings → Secrets and variables → Actions → Variables**. None are required.
