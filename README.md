@@ -125,7 +125,7 @@ Set these in **Settings → Secrets and variables → Actions → Variables**. N
 |---|---|---|
 | Speech model input / local `TTS_MODEL` | `original` | Select original Chatterbox, `turbo`, or `nano` for the whole run. |
 | `THUMBNAIL_SOURCE` | `stills` | `ai` uses the generated-scene thumbnail designs instead of TMDB stills. |
-| `THUMBNAIL_TEXT` | `none` | `minimal` adds a 2–3 word label along the bottom of the panels thumbnail. |
+| `THUMBNAIL_TEXT` | `half` | Thumbnails 1, 3, 5, 7 and 9 get a big countdown number and 1–3 punchy words ("10 FREAKING GOOD", "10 INSANE" over a red PRISON ESCAPE band), placed only where no face is; `off` keeps all ten text-free. |
 | `COMPARISON_EXPORT` | `false` | `true` also exports the augmented comparison video (roughly doubles final encode time). |
 | `SCENE_DESCRIPTIONS` | `true` | `false` skips the AI scene descriptions (Qwen3-VL) used for matching footage to narration. |
 | `DIALOGUE_SEPARATION` | `true` | `false` plays trailer dialogue moments with the trailer's own music instead of separating voices (Demucs). |
