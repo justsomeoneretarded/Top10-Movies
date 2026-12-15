@@ -95,7 +95,7 @@ Upload the SRT separately in YouTube Studio. Captions cover narration and retain
 7. Clone the selected reference with **original Chatterbox on CPU**, using one model and the same selected voice reference throughout the episode. Preserve the existing audio processing chain. Generate bounded complete thoughts, account for existing silence between phrases, and choose pitch-preserving pacing from the measured take rather than blindly stacking speed multipliers. Short title announcements keep their articulation. Retry incomplete or invalid speech with the same voice.
 8. Transcribe narration and primary-trailer dialogue with CPU/int8 faster-whisper. Verify overall narration and its opening/closing words, retrying incomplete speech. Place one funny like/subscribe break at a review boundary around 30–50% of measured runtime; shorten its audio to keep it below 10 seconds after final tempo adjustment.
 9. Match frames from the accepted source pool loosely to the current narration using CLIP. Use up to three trailers when useful. Shot length follows each line's delivery: hype lines cut at up to about 4.5 seconds (3.8 for action lists), normal lines about 7, calm 9 and dramatic 10, with spaced face holds and a multi-title intro. Weak visual matches never cause a relevance-validation failure.
-10. Open with a 2.3-second animated MOVIE RANKS ident: colored light ribbons resolve into the glossy red M with an original two-hit sting. The footage-led cold open stays brief unless genuinely compelling action justifies more time. Every ranked entry first speaks “Number N: Title” over a matching trailer still and animated rank/title/year card. A complete narration-free preview follows, then the review begins without repeating the announcement. Native scene audio takes priority over the music bed during suitable previews. Chapters begin at the spoken reveal, and subtitles use each separately verified speech take. Close with the existing end screen and final hold.
+10. Open with a one-second animated MOVIE RANKS ident: colored light ribbons resolve into the glossy red M with an original two-hit sting. The footage-led cold open stays brief unless genuinely compelling action justifies more time. Every ranked entry first speaks “Number N: Title” over a matching trailer still and animated rank/title/year card. A complete narration-free preview follows, then the review begins without repeating the announcement. Native scene audio takes priority over the music bed during suitable previews. Chapters begin at the spoken reveal, and subtitles use each separately verified speech take. Close with the existing end screen and final hold.
 11. Export H.264/AAC at 30fps, using the highest source-matched resolution shared by all selected trailers, up to 4K when checked or 1080p when unchecked. Apply modest pitch-preserving tempo adjustment only when needed. Master the finished audio to −14 LUFS integrated with a −1 dBTP ceiling (YouTube's playback loudness). Embed chapters and write synchronized SRT and description chapter timestamps.
 12. Build five thumbnails that read as the video's genre at a glance. The genre comes from the title, brief and the films' TMDB genres (horror, thriller, action, sci-fi, comedy, drama). Frames are found by searching the AI description of every trailer shot for the genre's signature moments (for horror: terrified faces, lurking figures, masks, creatures, blood, darkness), plus TMDB stills; the local vision model rates how instantly each frame reads as the genre and flags logos or text, and frames with captions, title cards or a corner logo are rejected. Every design uses the titles' own official stills and trailer frames, uncut (no generated backgrounds and no pasted-on actors). Five designs: number one's most genre-defining face, big and lit; diagonal panels of the most genre-defining frame from three titles; the list's single strongest genre frame, full bleed; number one with a large streaming-service mark (its real service when listed, otherwise Netflix, HBO Max or Prime Video at random); and a countdown design: the title's number huge in yellow, two bold words and a red year tag on the left, the list's biggest moment on the right. Each genre has its own grade and glow colour (horror: crushed blacks, cold desaturated tones with reds kept, heavy vignette, grain, red rim), checked at phone size. A service badge appears only when number one is listed on that service. The previous headline designs remain as a fallback: a face-aware hero still of number one with a large two-tone headline, a cutout of a person from number one's still (BiRefNet, falling back to U2Net) over the next picks, and the Netflix-style option. The generated-scene designs remain the fallback, or the default with `THUMBNAIL_SOURCE=ai`. Rank 6–8 model-proposed titles for length, count, topic words and no bait, and write tags and a pinned comment: an either/or question about the top two picks ("Which 2026 show are you watching first: A or B?"), which the narrator also asks at the end, followed by the plan's own question.
 
@@ -117,6 +117,27 @@ One **Run workflow** press starts several jobs on separate free runners:
 
 Warm-up jobs are optional: if one fails, produce does that part itself, so a failed warm-up only costs time.
 
+## Automatic YouTube upload
+
+Generate Video uploads the finished video by default (untick **Upload to YouTube** to skip it), the same way the
+soundtrack channel does. Before any work starts the run checks the login settings; after the video is finished,
+the `youtube` job uploads it as **private, scheduled** for the next free daily slot, then sets `thumbnail-01.jpg`,
+adds `subtitles.srt` as the English subtitle track and, if set, adds it to a playlist. A run never posts twice:
+every upload is tagged with its run, and running it again only finishes what was missed.
+
+| Setting | Kind | Purpose |
+|---|---|---|
+| `YOUTUBE_OAUTH_JSON` | secret | `{"client_id": "...", "client_secret": "...", "refresh_token": "..."}` for the channel (scope `youtube.force-ssl`) |
+| `YOUTUBE_CHANNEL_ID` | variable | The channel's `UC...` ID; the upload stops if the login is for another channel |
+| `YOUTUBE_PUBLISH_HOURS_UTC` | variable (optional) | Daily publish hours in UTC, e.g. `15` (default, 18:00 Ethiopia time) or `9,15` |
+| `YOUTUBE_PLAYLIST` | variable (optional) | Playlist to add each video to (created if missing) |
+
+To retry a failed upload, or post a run made with the box unticked, run **Publish a finished video to YouTube**
+with that run's ID (within 2 days, while its package is kept).
+
+End screens cannot be added automatically: YouTube's API has no end-screen support. In YouTube Studio open the
+video → Editor → End screen → **Import from video**, and pick an earlier video; it copies the whole layout in one click.
+
 ## Optional repository variables
 
 Set these in **Settings → Secrets and variables → Actions → Variables**. None are required.
@@ -125,7 +146,7 @@ Set these in **Settings → Secrets and variables → Actions → Variables**. N
 |---|---|---|
 | Speech model input / local `TTS_MODEL` | `original` | Select original Chatterbox, `turbo`, or `nano` for the whole run. |
 | `THUMBNAIL_SOURCE` | `stills` | `ai` uses the generated-scene thumbnail designs instead of TMDB stills. |
-| `THUMBNAIL_TEXT` | `none` | `minimal` adds a 2–3 word label along the bottom of the panels thumbnail. |
+| `THUMBNAIL_TEXT` | `half` | Thumbnails 1, 3, 5, 7 and 9 get a big countdown number and 1–3 punchy words ("10 FREAKING GOOD", "10 INSANE" over a red PRISON ESCAPE band), placed only where no face is; `off` keeps all ten text-free. |
 | `COMPARISON_EXPORT` | `false` | `true` also exports the augmented comparison video (roughly doubles final encode time). |
 | `SCENE_DESCRIPTIONS` | `true` | `false` skips the AI scene descriptions (Qwen3-VL) used for matching footage to narration. |
 | `DIALOGUE_SEPARATION` | `true` | `false` plays trailer dialogue moments with the trailer's own music instead of separating voices (Demucs). |
