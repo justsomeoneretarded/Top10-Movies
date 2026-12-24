@@ -3,11 +3,12 @@
   "tts_model": "original",
   "duration_minutes": "Auto",
   "try_4k": true,
-  "title": "Top 10 Hidden Gem Shows You Need to Watch Right Now",
-  "description": "Make a MOVIE RANKS countdown of excellent series that most people slept on: brilliant shows that never got the attention they deserved and are perfect for a binge. Open on the most gripping, understandable moments from at least two different shows with compatible energy, then move promptly into the countdown. For each show give a clear, spoiler-free setup (who we follow, what they want, what stands in their way), the one thing that makes it a hidden gem, and who will love it. Ground every recommendation in specific situations from the show rather than generic praise; do not invent ratings, awards or viewing numbers. Do not frame the list around any year or time period, and do not say when shows premiered. Keep it fast and punchy with short native trailer dialogue between narration sections, and keep each show's footage attached to its own review. At each rank, speak the rank and show name in sync with the animated banner, then let a strong scene establish the show. Keep a brief like/subscribe moment between reviews. End by asking viewers which hidden gem they would add. Thumbnails: intense, recognisable faces, strong contrast.",
-  "movies": "Nocturne (2026); Stick (2025); Bad Monkey (2024); Task (2025); Dope Thief (2025); Black Rabbit (2025); The Lowdown (2025); A Thousand Blows (2025); Chief of War (2025); The Eternaut (2025)",
-  "content_type": "Shows",
-  "request_id": "hidden-gem-shows-20261218b",
   "input_set": 1,
-  "batch_id": "shows-20261218"
+  "batch_id": "christmas-20261224",
+  "title": "Top 10 Best Christmas Movies to Watch With the Whole Family",
+  "description": "Make a warm, joyful MOVIE RANKS Christmas countdown of family movies the whole household can enjoy together this holiday. Open on the most magical, funny, understandable moments from at least two different films with compatible festive energy, then move promptly into the countdown. For each film give a clear, spoiler-free story setup (who we follow, what they want, what stands in their way), the moment or feeling that makes it a family Christmas favourite, and who in the family will love it most (little kids, teens, parents, grandparents). Ground every recommendation in specific situations from the film; do not invent ratings, awards or box-office numbers. Keep the tone cosy and fun, never cynical, and let short native trailer dialogue and music breathe between narration sections. At each rank, speak the rank and title in sync with the animated banner, then let a strong festive scene establish the film. Keep a brief like/subscribe moment between reviews. End by wishing viewers a Merry Christmas and asking which movie their family watches every year. Thumbnails: bright, festive, joyful faces, snow, lights and red-gold colours, strong contrast.",
+  "content_type": "Movies",
+  "movies": "Home Alone (1990); Elf (2003); Klaus (2019); The Polar Express (2004); How the Grinch Stole Christmas (2000); The Santa Clause (1994); Arthur Christmas (2011); Red One (2024); Jingle Jangle: A Christmas Journey (2020); A Christmas Story (1983)",
+  "request_id": "christmas-family-top10-20261224",
+  "publish_at": "2026-12-25T04:00:00Z"
 }
