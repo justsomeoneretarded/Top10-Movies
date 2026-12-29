@@ -453,7 +453,13 @@ def _aligned_tokens(planned: list[str], heard: list[str]) -> tuple[set[int], set
         if not token.isdigit():
             # Keep exact spelling and add the same sound-alike form used by the sibling pipelines.
             key = sound_key(token)
-            return {token, "~" + key} if key else {token}
+            forms = {token, "~" + key} if key else {token}
+            # Double letters are often heard singly (The Pitt -> The Pit, Hall -> Hal).
+            letters = re.sub(r"[^a-z]", "", token.lower())
+            collapsed = re.sub(r"(.)\1+", r"\1", letters)
+            if len(letters) >= 3 and len(collapsed) >= 3:
+                forms.add("^" + collapsed)
+            return forms
         value = int(token)
         forms = {_number_spelling(value)}
         if 1000 <= value <= 2099:
