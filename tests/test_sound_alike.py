@@ -53,3 +53,12 @@ def test_short_sound_keys_do_not_create_unrelated_word_matches():
     assert sound_key("Bandidos") != sound_key("bananas")
     assert sound_key("cat") == ""
     assert sound_key("core") == ""
+
+
+@pytest.mark.parametrize("heard", ["Number 1: The Pitt.", "1. The Pit", "Number one, the pit."])
+def test_double_letters_heard_singly_still_match(heard):
+    assert speech_check("Number 1: The Pitt.", [{"start": 0, "end": 2, "text": heard}])["accepted"]
+
+
+def test_double_letter_rule_keeps_other_words_apart():
+    assert not speech_check("Number 1: The Pitt.", [{"start": 0, "end": 2, "text": "Number one, the pet."}])["accepted"]
